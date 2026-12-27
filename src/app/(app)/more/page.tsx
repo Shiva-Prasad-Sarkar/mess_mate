@@ -9,7 +9,7 @@ import { pendingItems } from "@/server/views";
 export const metadata: Metadata = { title: "More" };
 
 const LINKS: [string, IconName, string, string][] = [
-  ["/requests", "chat", "Requests and complaints", "Late changes, guests, missed meals"],
+  ["/requests", "chat", "Requests and complaints", "Late changes, guests, missed meals, menu requests"],
   ["/members", "users", "Members", "Usual meals, admins, add or remove"],
   ["/invite", "link", "Invite", "Code and QR for new members"],
   ["/notifications", "bell", "Notifications", "Turn on phone alerts"],

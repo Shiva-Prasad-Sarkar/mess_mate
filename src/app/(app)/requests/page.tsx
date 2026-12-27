@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import { Decisions } from "@/components/Decisions";
 import { NewRequestButtons, Withdraw } from "@/components/requests";
+import { MenuVotes } from "@/components/votes";
 import { enabledSlots, type SlotKey } from "@/lib/meals";
-import { formatDay } from "@/lib/time";
+import { addDays, formatDay } from "@/lib/time";
 import { isActive, isAdmin } from "@/server/ctx";
 import { getHistory } from "@/server/services/meals";
+import { listMenuRequests } from "@/server/services/menuVotes";
 import { inCurrentMess } from "@/server/session";
-import { memberNames, pendingItems } from "@/server/views";
+import { memberNames, pendingItems, voteItem } from "@/server/views";
 
 export const metadata: Metadata = { title: "Requests and complaints" };
 
@@ -17,11 +19,16 @@ const BADGE: Record<string, string> = {
   accepted: "badge-green",
   rejected: "badge-red",
   cancelled: "badge-gray",
+  changed: "badge-green",
+  withdrawn: "badge-gray",
+  closed: "badge-gray",
+  expired: "badge-gray",
 };
 
 export default async function RequestsPage() {
   const view = await inCurrentMess(async (ctx) => {
     const history = await getHistory(ctx);
+    const menu = await listMenuRequests(ctx, addDays(ctx.now.date, -45));
     const names = await memberNames(ctx);
     const when = (date: string, slot: SlotKey) => `${ctx.mess.slots[slot].label}, ${formatDay(date)}`;
     const me = ctx.me.id;
@@ -59,6 +66,19 @@ export default async function RequestsPage() {
         status: c.status,
         withdraw: null,
       })),
+      // Requests still being voted on are shown above, with their buttons.
+      ...menu
+        .filter((r) => r.state !== "open")
+        .map((r) => ({
+          id: r.id,
+          at: r.createdAt.getTime(),
+          title: `${r.by} asked for ${r.food}`,
+          detail: `${when(r.date, r.slot)} · ${r.yes} agreed, ${r.no} against`,
+          note: r.note,
+          reply: null,
+          status: r.state === "passed" ? "changed" : r.state,
+          withdraw: null,
+        })),
     ].sort((a, b) => b.at - a.at);
 
     return {
@@ -66,6 +86,7 @@ export default async function RequestsPage() {
       active: isActive(ctx),
       slots: enabledSlots(ctx.mess.slots).map((key) => ({ key, label: ctx.mess.slots[key].label })),
       pending: await pendingItems(ctx),
+      votes: menu.filter((r) => r.state === "open").map((r) => voteItem(ctx, r)),
       items,
     };
   });
@@ -75,6 +96,7 @@ export default async function RequestsPage() {
       <h1 className="text-lg font-extrabold">Requests and complaints</h1>
       {view.active && <NewRequestButtons today={view.today} slots={view.slots} />}
       <Decisions items={view.pending} />
+      <MenuVotes items={view.votes} />
       <section className="card">
         <h2 className="card-title">Last 45 days</h2>
         <ul className="list">

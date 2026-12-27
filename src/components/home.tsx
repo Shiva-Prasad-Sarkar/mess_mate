@@ -5,7 +5,7 @@ import type { SlotKey } from "@/lib/meals";
 import {
   cancelGuestAction,
   correctMealAction,
-  saveFoodAction,
+  requestMenuAction,
   setDateDutyAction,
   setDayMenuAction,
   setMealsAction,
@@ -198,19 +198,25 @@ export type EatingSlot = {
   people: { id: string; name: string; eat: boolean; waived: boolean; guests: number }[];
 };
 
+/** What a member without market duty needs for a change to happen. */
+export type AskRule = { needed: number; voters: number; market: string | null };
+
 function MenuChangeForm({
   date,
   slot,
   foods,
+  ask,
   onDone,
 }: {
   date: string;
   slot: EatingSlot;
   foods: { id: string; name: string; units: string }[];
+  ask: AskRule | null;
   onDone: () => void;
 }) {
   const { run, pending } = useAction();
-  const [foodId, setFoodId] = useState(foods.some((f) => f.id === slot.foodId) ? slot.foodId! : "");
+  // "" is the unchosen placeholder, "usual" goes back to the weekly routine.
+  const [foodId, setFoodId] = useState(ask ? "" : foods.some((f) => f.id === slot.foodId) ? slot.foodId! : "usual");
   const [note, setNote] = useState("");
   const [fresh, setFresh] = useState({ name: "", units: "1" });
   return (
@@ -218,28 +224,39 @@ function MenuChangeForm({
       className="space-y-3"
       onSubmit={(e) => {
         e.preventDefault();
-        run(
-          async () => {
-            let id = foodId;
-            if (id === "new") {
-              const saved = await saveFoodAction({ name: fresh.name, units: Math.round(Number(fresh.units) * 100) });
-              if (!saved.ok) return saved;
-              id = saved.data;
-            }
-            return setDayMenuAction({ date, slot: slot.slot, foodId: id || null, note });
-          },
-          { success: "Menu updated and everyone notified", onDone },
-        );
+        const newFood = foodId === "new" ? { name: fresh.name, units: Math.round(Number(fresh.units) * 100) } : null;
+        const change = { date, slot: slot.slot, foodId: newFood || foodId === "usual" ? null : foodId, newFood, note };
+        if (ask) {
+          run(() => requestMenuAction(change), {
+            success: (result) => (result === "passed" ? "Menu changed" : "Request sent. Everyone can vote now."),
+            onDone,
+          });
+        } else {
+          run(() => setDayMenuAction(change), { success: "Menu updated and everyone notified", onDone });
+        }
       }}
     >
-      <Field label="Cook instead">
-        <select className="input" value={foodId} onChange={(e) => setFoodId(e.target.value)}>
-          <option value="">The usual weekly menu</option>
-          {foods.map((f) => (
-            <option key={f.id} value={f.id}>
-              {f.name} ({f.units} meal)
+      {ask && (
+        <p className="muted">
+          It changes when {ask.needed} of {ask.voters} members agree (you count as one)
+          {ask.market ? `, or when ${ask.market} accepts it` : ""}. Voting ends at this meal's cutoff.
+        </p>
+      )}
+      <Field label={ask ? "I would like" : "Cook instead"}>
+        <select className="input" required value={foodId} onChange={(e) => setFoodId(e.target.value)}>
+          {ask && (
+            <option value="" disabled>
+              Choose a dish
             </option>
-          ))}
+          )}
+          <option value="usual">The usual weekly menu</option>
+          {foods
+            .filter((f) => !ask || f.id !== slot.foodId)
+            .map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.name} ({f.units} meal)
+              </option>
+            ))}
           <option value="new">+ Something new…</option>
         </select>
       </Field>
@@ -259,7 +276,7 @@ function MenuChangeForm({
         <input className="input" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
       </Field>
       <button className="btn btn-primary w-full" disabled={pending}>
-        Change menu
+        {ask ? "Send request" : "Change menu"}
       </button>
     </form>
   );
@@ -269,14 +286,27 @@ export function WhoEats({
   date,
   slots,
   foods,
-  canApprove,
+  canCancel,
   isAdmin,
+  mayChange,
+  ask,
+  requested,
+  rule,
 }: {
   date: string;
   slots: EatingSlot[];
   foods: { id: string; name: string; units: string }[];
-  canApprove: boolean;
+  /** Market person of the day, or an admin. */
+  canCancel: boolean;
   isAdmin: boolean;
+  /** I may change this day's menu directly. */
+  mayChange: boolean;
+  /** Set when I can only ask for a change. */
+  ask: AskRule | null;
+  /** Meals that already have an open request. */
+  requested: SlotKey[];
+  /** One sentence saying who can change this day's menu. */
+  rule: string | null;
 }) {
   const { run, pending } = useAction();
   const [menuFor, setMenuFor] = useState<EatingSlot | null>(null);
@@ -292,10 +322,14 @@ export function WhoEats({
           </button>
         )}
       </div>
+      {rule && slots.some((s) => !s.locked) && <p className="muted mt-1 text-xs">{rule}</p>}
       {fixing && <p className="muted mt-1 text-xs">Tap a name on a locked meal to switch it. The member is told.</p>}
       <ul className="list">
         {slots.map((s) => {
-          const changeable = canApprove && (!s.locked || isAdmin);
+          // After the cutoff only an admin can touch a meal, to correct the record.
+          const changeable = s.locked ? isAdmin : mayChange;
+          const askable = !!ask && !s.locked && !s.cancelled && !requested.includes(s.slot);
+          const cancellable = canCancel && (!s.locked || isAdmin);
           return (
             <li key={s.slot} className="space-y-2 py-3 last:pb-0">
               <div className="row">
@@ -337,37 +371,40 @@ export function WhoEats({
                   })}
                 </div>
               )}
-              {changeable && (
+              {(changeable || askable || cancellable) && (
                 <div className="flex gap-2">
-                  {!s.cancelled && (
+                  {!s.cancelled && (changeable || askable) && (
                     <button type="button" className="btn btn-soft btn-sm" onClick={() => setMenuFor(s)}>
-                      Change menu
+                      {changeable ? "Change menu" : "Ask to change"}
                     </button>
                   )}
-                  <ConfirmButton
-                    className="btn btn-soft btn-sm"
-                    disabled={pending}
-                    confirmLabel={s.cancelled ? "Tap again: count it" : "Tap again: not cooking"}
-                    onConfirm={() => run(() => setSlotCancelledAction({ date, slot: s.slot, cancelled: !s.cancelled }), { success: s.cancelled ? "Meal is back on" : "Meal cancelled" })}
-                  >
-                    {s.cancelled ? "Cook it after all" : "Cancel meal"}
-                  </ConfirmButton>
+                  {cancellable && (
+                    <ConfirmButton
+                      className="btn btn-soft btn-sm"
+                      disabled={pending}
+                      confirmLabel={s.cancelled ? "Tap again: count it" : "Tap again: not cooking"}
+                      onConfirm={() => run(() => setSlotCancelledAction({ date, slot: s.slot, cancelled: !s.cancelled }), { success: s.cancelled ? "Meal is back on" : "Meal cancelled" })}
+                    >
+                      {s.cancelled ? "Cook it after all" : "Cancel meal"}
+                    </ConfirmButton>
+                  )}
                 </div>
               )}
+              {!!ask && requested.includes(s.slot) && <p className="muted text-xs">A change has been asked. Vote under Menu requests above.</p>}
             </li>
           );
         })}
       </ul>
       {menuFor && (
-        <Modal title={`${menuFor.label}: change menu`} onClose={() => setMenuFor(null)}>
-          <MenuChangeForm date={date} slot={menuFor} foods={foods} onDone={() => setMenuFor(null)} />
+        <Modal title={`${menuFor.label}: ${menuFor.locked || mayChange ? "change menu" : "ask for a change"}`} onClose={() => setMenuFor(null)}>
+          <MenuChangeForm date={date} slot={menuFor} foods={foods} ask={menuFor.locked || mayChange ? null : ask} onDone={() => setMenuFor(null)} />
         </Modal>
       )}
     </section>
   );
 }
 
-/** Lets the person on market duty (or an admin) hand a day to someone else. */
+/** Admins only: give one day's market duty to someone else. */
 export function DutySwap({ date, dutyId, members }: { date: string; dutyId: string | null; members: MemberOption[] }) {
   const { run, pending } = useAction();
   // The new name shows at once, while it is being saved.

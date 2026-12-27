@@ -36,7 +36,10 @@ export default async function MenuPage() {
 
   return (
     <>
-      <p className="muted">To change the menu of just one day, open that day on the Today screen.</p>
+      <p className="muted">
+        To change the menu of just one day, open that day on the Today screen. That day's market person can change it;
+        everyone else can ask, and it changes if most members agree.
+      </p>
       <RoutineCard slots={view.slots} foods={view.foods} routine={view.routine} todayWeekday={view.todayWeekday} isAdmin={view.admin} />
       <FoodCard foods={view.foods} isAdmin={view.admin} />
       <MarketCard weekly={view.weekly} upcoming={view.upcoming} members={view.members} meId={view.meId} isAdmin={view.admin} active={view.active} />

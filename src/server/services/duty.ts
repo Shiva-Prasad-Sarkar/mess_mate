@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { dutyDates, dutyWeekly } from "@/db/schema";
 import { formatDay, weekdayOf } from "@/lib/time";
-import { isActive, isAdmin, listMembers, log, notify, requireActive, requireAdmin, type Ctx } from "../ctx";
+import { isActive, isAdmin, listMembers, log, notify, requireAdmin, type Ctx } from "../ctx";
 import { fail, parse } from "../util";
 import { activeOn } from "../finalize";
 import { zDate, zId } from "./schemas";
@@ -29,6 +29,16 @@ export async function loadDuty(ctx: Ctx) {
 
 export async function dutyFor(ctx: Ctx, date: string): Promise<string | null> {
   return (await loadDuty(ctx)).on(date);
+}
+
+/**
+ * The menu of a day belongs to whoever shops that day. If nobody does, an admin looks after it.
+ * Everyone else asks for a change and the mess votes.
+ */
+export async function canChangeMenu(ctx: Ctx, date: string): Promise<boolean> {
+  if (!isActive(ctx)) return false;
+  const duty = await dutyFor(ctx, date);
+  return duty === ctx.me.id || (!duty && isAdmin(ctx));
 }
 
 /** Admins plus that day's market person. */
@@ -73,14 +83,11 @@ export async function saveWeeklyDuty(ctx: Ctx, input: unknown) {
   }
 }
 
-/** Give one date to someone else (swap). memberId = null goes back to the weekly schedule. */
+/** Give one date to someone else. Admins only. memberId = null goes back to the weekly schedule. */
 export async function setDateDuty(ctx: Ctx, input: unknown) {
-  requireActive(ctx);
+  requireAdmin(ctx);
   const data = parse(z.object({ date: zDate, memberId: zId.nullable() }), input);
   if (data.date < ctx.now.date) fail("That day has already passed");
-  if (!isAdmin(ctx) && (await dutyFor(ctx, data.date)) !== ctx.me.id) {
-    fail("Only an admin or that day's market person can change it");
-  }
   const members = await listMembers(ctx);
   const target = data.memberId ? members.find((m) => m.id === data.memberId) : null;
   if (data.memberId && (!target || !activeOn(target, data.date))) fail("Member not found");

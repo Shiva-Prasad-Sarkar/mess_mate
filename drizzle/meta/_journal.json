@@ -15,6 +15,13 @@
       "when": 1798349580706,
       "tag": "0001_bright_ultimatum",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798355441223,
+      "tag": "0002_colossal_morph",
+      "breakpoints": true
     }
   ]
 }

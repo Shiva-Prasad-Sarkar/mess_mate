@@ -11,6 +11,7 @@ import {
   marks,
   meals,
   members,
+  menuRequests,
   messes,
   requests,
   resetTokens,
@@ -398,6 +399,10 @@ export async function removeMember(ctx: Ctx, input: unknown) {
     .update(requests)
     .set({ status: "cancelled" })
     .where(and(eq(requests.memberId, target.id), eq(requests.status, "pending"), gt(requests.date, date)));
+  await ctx.db
+    .update(menuRequests)
+    .set({ status: "withdrawn" })
+    .where(and(eq(menuRequests.memberId, target.id), eq(menuRequests.status, "open")));
   await ctx.db.delete(dutyWeekly).where(eq(dutyWeekly.memberId, target.id));
   await ctx.db.delete(dutyDates).where(and(eq(dutyDates.memberId, target.id), gt(dutyDates.date, date)));
   await log(ctx, target.id === ctx.me.id ? `${target.name} left the mess` : `${ctx.me.name} removed ${target.name}`);

@@ -77,20 +77,59 @@ await run(async (person) => {
   await toast(admin, "Schedule saved");
   await admin.getByLabel("Market person for this day").nth(1).selectOption({ label: "Sumon" });
   await toast(admin, "Market duty updated");
-  await admin.getByText("swapped").first().waitFor();
+  await admin.getByText("changed", { exact: true }).first().waitFor();
 
-  note("change tomorrow's menu and cancel a meal");
+  note("only an admin changes market duty");
+  await karim.goto(`${BASE}/menu`);
+  await karim.getByText("Only an admin can change who shops.").waitFor();
+  assert((await karim.getByLabel("Market person for this day").count()) === 0, "a member could change market duty");
+
+  note("without market duty even the admin has to ask, and the mess votes");
   await admin.goto(`${BASE}/home`);
   await admin.getByRole("link", { name: "Next day" }).click();
-  await admin.getByRole("heading", { name: "Tomorrow" }).waitFor();
-  await admin.getByRole("button", { name: "Change menu" }).first().click();
+  await admin.getByRole("heading", { name: "Tomorrow", exact: true }).waitFor();
+  // Tomorrow goes to Sumon, who has not joined.
+  await admin.getByLabel("Market person for this day").selectOption({ label: "Sumon" });
+  await toast(admin, "Market duty updated");
+  await admin.getByRole("heading", { name: "Sumon has market tomorrow" }).waitFor();
+  assert((await admin.getByRole("button", { name: "Change menu" }).count()) === 0, "the menu could be changed without market duty");
+  await admin.getByRole("button", { name: "Ask to change" }).first().click();
   dialog = admin.getByRole("dialog");
-  await dialog.getByLabel("Cook instead").selectOption("new");
+  await dialog.getByLabel("I would like").selectOption("new");
   await dialog.getByLabel("Food name").fill("Khichuri");
   await dialog.getByLabel("Meal units").fill("0.75");
+  await shot(admin, "34-ask-to-change");
+  await dialog.getByRole("button", { name: "Send request" }).click();
+  await toast(admin, "Request sent");
+  await admin.getByRole("heading", { name: "Menu requests (1)" }).waitFor();
+
+  await karim.goto(`${BASE}/home`);
+  await karim.getByRole("heading", { name: "Till now" }).waitFor();
+  await shot(karim, "35-menu-vote");
+  await karim.getByRole("button", { name: "Agree", exact: true }).click();
+  await toast(karim, "Menu changed");
+  await admin.reload();
+  await admin.getByText(/Khichuri .* 2 of 3 members agreed/).waitFor();
+
+  note("the market person changes the menu directly");
+  await admin.getByLabel("Market person for this day").selectOption({ label: "Karim" });
+  await toast(admin, "Market duty updated");
+  await karim.goto(`${BASE}/home`);
+  await karim.getByRole("link", { name: "Next day" }).click();
+  await karim.getByRole("heading", { name: "You have market tomorrow" }).waitFor();
+  assert((await karim.getByLabel("Market person for this day").count()) === 0, "a member could hand over market duty");
+  await karim.getByRole("button", { name: "Change menu" }).first().click();
+  dialog = karim.getByRole("dialog");
+  await dialog.getByLabel("Cook instead").selectOption("new");
+  await dialog.getByLabel("Food name").fill("Polao");
+  await dialog.getByLabel("Meal units").fill("1.25");
   await dialog.getByRole("button", { name: "Change menu" }).click();
-  await toast(admin, "Menu updated");
-  await admin.getByText(/Menu changed/).first().waitFor();
+  await toast(karim, "Menu updated");
+  await shot(karim, "36-market-day");
+
+  note("cancel a meal");
+  await admin.reload();
+  await admin.getByRole("button", { name: "Ask to change" }).first().waitFor();
   await confirm(admin, "Cancel meal");
   await toast(admin, "Meal cancelled");
   await confirm(admin, "Cook it after all");
@@ -234,7 +273,7 @@ await run(async (person) => {
   await card("Karim").getByRole("button", { name: "Bring back" }).click();
   await toast(admin, "Member is back");
   await fresh.goto(`${BASE}/home`);
-  await fresh.getByRole("heading", { name: "Today" }).waitFor();
+  await fresh.getByRole("heading", { name: "Today", exact: true }).waitFor();
 
   note("someone not on the list joins");
   const nayeem = await person("nayeem");

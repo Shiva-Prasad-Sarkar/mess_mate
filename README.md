@@ -6,8 +6,8 @@ Meals and money for a bachelor mess: who eats, who shops, and who owes whom. It 
 
 - **Set up once:** members, the meals you cook, cutoff times, foods and their meal value, the weekly menu and market days, the day counting starts and when you want the final calculation. Others join with a code or QR.
 - **Every day:** switch your meals on or off for today, for chosen dates, or for the next 7, 10 or 30 days.
-- **Market duty:** whoever shops sees how many plates today needs, and gets a notice in the morning.
-- **Notices:** maid not coming, menu changes, guest meals, requests and expenses, in the app and as phone notifications.
+- **Market duty:** an admin sets who shops. That person chooses the day's menu, sees how many plates it needs and gets a notice in the morning.
+- **Notices:** maid not coming, menu changes and menu votes, guest meals, requests and expenses, in the app and as phone notifications.
 - **Money:** meal rate, every member's balance, who pays whom and payment records. Calculate up to any date, or only between two dates, and share it or download it as CSV.
 
 ## Dates and calculations
@@ -24,6 +24,8 @@ Meals and money for a bachelor mess: who eats, who shops, and who owes whom. It 
 - Each food counts as a number of meals, for example rice + egg 0.5 and rice + chicken 1.
 - Your meals follow your **usual pattern** until you change them. If your mess would rather tick meals one by one, turn everyone's usual meals off.
 - Before a meal's **cutoff** you change it yourself. After it you send a request, and an admin or that day's market person decides.
+- Only that day's **market person changes that day's menu**. Everyone else, admins included, can ask for a change. It happens when more than half of the members agree, or when the market person accepts it. Voting ends at the meal's cutoff. If nobody has market that day, an admin can change it. After the cutoff only an admin can correct what was recorded.
+- Only an **admin changes market duty**. Members cannot swap days themselves.
 - If you did not get your meal, file a **complaint**. If an admin accepts it, that meal is not counted.
 - **Meal rate** = meal expenses ÷ total meals. Guest meals count for the member who added them.
 - **Common costs** (soap, gas) are split equally between everyone in the mess that day, or only the members you pick. A cost bought before the first meal day is shared by those there on day one.

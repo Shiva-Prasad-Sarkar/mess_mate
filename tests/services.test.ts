@@ -8,10 +8,11 @@ import { authenticate, createUser, resetPassword } from "@/server/auth";
 import { withMess, type Ctx } from "@/server/ctx";
 import { sendMarketReminders } from "@/server/reminders";
 import { setClock } from "@/server/util";
-import { setDateDuty } from "@/server/services/duty";
+import { saveWeeklyDuty, setDateDuty } from "@/server/services/duty";
 import { listNotifications, savePushSubscription, unreadCount } from "@/server/services/feed";
 import * as meals from "@/server/services/meals";
 import * as menu from "@/server/services/menu";
+import * as votes from "@/server/services/menuVotes";
 import * as mess from "@/server/services/mess";
 import * as money from "@/server/services/money";
 
@@ -518,5 +519,150 @@ describe("chosen start and final calculation dates", () => {
     expect([march.finished, march.totalUnits]).toEqual([true, 2 * 22 * 250]);
     await expect(openMess(eli, { startDate: "2028-01-01" })).rejects.toThrow("two months ahead");
     await expect(openMess(eli, { startDate: "2027-04-02", finalDate: "2027-04-01" })).rejects.toThrow("or later");
+  });
+});
+
+describe("who decides the menu", () => {
+  // Asha is the admin. Bela shops on Fridays. Chitra and Dipu are ordinary members.
+  let asha = "";
+  let bela = "";
+  let chitra = "";
+  let dipu = "";
+  let hill: Awaited<ReturnType<typeof openMess>>;
+  const who: Record<string, string> = {};
+  const food: Record<string, string> = {};
+
+  const meal = async (date: string, key: string) =>
+    (await hill.run(asha, (c) => meals.getDays(c, date, date)))[0].slots.find((x) => x.slot === key)!;
+  const open = (userId: string) => hill.run(userId, (c) => votes.listMenuRequests(c));
+  const ask = (userId: string, date: string, slot: "lunch" | "dinner", input: object) =>
+    hill.run(userId, (c) => votes.requestMenu(c, { date, slot, foodId: null, ...input }));
+  const vote = (userId: string, id: string, agree: boolean) => hill.run(userId, (c) => votes.voteMenu(c, { id, agree }));
+
+  beforeAll(async () => {
+    at("2027-04-01 06:00"); // a Thursday
+    asha = await newUser("01900000001");
+    bela = await newUser("01900000002");
+    chitra = await newUser("01900000003");
+    dipu = await newUser("01900000004");
+    hill = await openMess(asha, {
+      startDate: "2027-04-01",
+      members: ["Bela", "Chitra", "Dipu"].map((name) => ({ name, pattern: all })),
+      foods: [
+        { key: "egg", name: "Rice + Egg", units: 50 },
+        { key: "fish", name: "Rice + Fish", units: 100 },
+      ],
+      routine: [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, slot: "lunch" as const, foodKey: "fish" })),
+      duty: [{ weekday: 5, member: 1 }],
+    });
+    const code = (await hill.state()).inviteCode;
+    const unclaimed = (await mess.getInvite(code))!.unclaimed;
+    for (const [userId, name] of [
+      [bela, "Bela"],
+      [chitra, "Chitra"],
+      [dipu, "Dipu"],
+    ]) {
+      await mess.joinMess(userId, { code, claimId: unclaimed.find((m) => m.name === name)!.id });
+    }
+    for (const m of await hill.run(asha, async (c) => (await import("@/server/ctx")).listMembers(c))) who[m.name] = m.id;
+    for (const slot of (await hill.run(asha, (c) => meals.getDays(c, "2027-04-01", "2027-04-01")))[0].slots) {
+      if (slot.slot === "lunch") food.fish = slot.foodId!;
+    }
+    food.egg = await hill.run(asha, async (c) => {
+      const { loadMenuData } = await import("@/server/finalize");
+      return [...(await loadMenuData(c.db, c.mess.id)).foodMap.values()].find((f) => f.name === "Rice + Egg")!.id;
+    });
+  });
+
+  it("lets only that day's market person change the menu", async () => {
+    const change = (userId: string, date: string) =>
+      hill.run(userId, (c) => menu.setDayMenu(c, { date, slot: "lunch", foodId: food.egg }));
+    // Friday is Bela's: not even the admin may change it.
+    await expect(change(asha, "2027-04-02")).rejects.toThrow("market person");
+    await expect(change(chitra, "2027-04-02")).rejects.toThrow("market person");
+    await change(bela, "2027-04-02");
+    expect((await meal("2027-04-02", "lunch")).foodName).toBe("Rice + Egg");
+    // Nobody has Thursday, so the admin looks after it.
+    await expect(change(chitra, "2027-04-08")).rejects.toThrow("market person");
+    await change(asha, "2027-04-08");
+    // Someone who can change it has no reason to ask.
+    await expect(ask(bela, "2027-04-09", "lunch", { foodId: food.egg })).rejects.toThrow("just change it");
+  });
+
+  it("lets only an admin change market duty", async () => {
+    await expect(
+      hill.run(bela, (c) => setDateDuty(c, { date: "2027-04-02", memberId: who.Chitra })),
+    ).rejects.toThrow("admin");
+    await expect(
+      hill.run(bela, (c) => saveWeeklyDuty(c, { duty: [{ weekday: 5, memberId: who.Chitra }] })),
+    ).rejects.toThrow("admin");
+    await hill.run(asha, (c) => setDateDuty(c, { date: "2027-04-30", memberId: who.Chitra }));
+    expect((await hill.run(asha, (c) => meals.getDays(c, "2027-04-30", "2027-04-30")))[0].dutyId).toBe(who.Chitra);
+  });
+
+  it("changes the menu once most members agree", async () => {
+    expect(await ask(chitra, "2027-04-02", "dinner", { newFood: { name: "Khichuri", units: 75 } })).toBe("open");
+    await expect(ask(dipu, "2027-04-02", "dinner", { foodId: food.fish })).rejects.toThrow("already a request");
+    const [request] = await open(asha);
+    expect([request.food, request.yes, request.needed, request.voters]).toEqual(["Khichuri", 1, 3, 4]);
+    expect([request.canVote, request.decides]).toEqual([true, false]);
+    await expect(vote(chitra, request.id, true)).rejects.toThrow("Withdraw");
+
+    expect(await vote(asha, request.id, true)).toBe("open");
+    expect(await vote(asha, request.id, true)).toBe("open"); // a second tap is not a second vote
+    expect((await meal("2027-04-02", "dinner")).foodName).toBe("");
+    expect(await vote(dipu, request.id, true)).toBe("passed");
+    expect(await meal("2027-04-02", "dinner")).toMatchObject({ foodName: "Khichuri", units: 75 });
+    const news = await hill.run(asha, (c) => meals.getAnnouncements(c, "2027-04-02"));
+    expect(news.map((n) => n.body)).toContain("Khichuri (0.75 meal). 3 of 4 members agreed");
+    expect(await open(asha)).toHaveLength(0);
+    await expect(vote(bela, request.id, false)).rejects.toThrow("already over");
+  });
+
+  it("drops a request that can no longer get most of the votes", async () => {
+    await ask(chitra, "2027-04-07", "lunch", { foodId: food.egg });
+    const [request] = await open(dipu);
+    expect(await vote(dipu, request.id, false)).toBe("open");
+    expect(await vote(bela, request.id, false)).toBe("rejected");
+    expect((await meal("2027-04-07", "lunch")).foodName).toBe("Rice + Fish");
+    expect((await listNotifications(chitra)).map((n) => n.title)).toContain("Your menu request did not pass");
+  });
+
+  it("lets the market person accept at once, and a direct change ends the vote", async () => {
+    await ask(chitra, "2027-04-16", "lunch", { foodId: food.egg });
+    const [first] = await open(bela);
+    expect(first.decides).toBe(true);
+    expect(await vote(bela, first.id, true)).toBe("passed");
+    expect((await meal("2027-04-16", "lunch")).foodName).toBe("Rice + Egg");
+
+    // Being handed the market day after asking does not let other people's "no" count as your yes.
+    await ask(chitra, "2027-04-14", "lunch", { foodId: food.egg });
+    const [handed] = await open(dipu);
+    await hill.run(asha, (c) => setDateDuty(c, { date: "2027-04-14", memberId: who.Chitra }));
+    expect(await vote(dipu, handed.id, false)).toBe("open");
+    await hill.run(chitra, (c) => votes.withdrawMenu(c, { id: handed.id }));
+
+    await ask(dipu, "2027-04-16", "dinner", { newFood: { name: "Noodles", units: 50 } });
+    await hill.run(bela, (c) => menu.setDayMenu(c, { date: "2027-04-16", slot: "dinner", foodId: food.fish }));
+    expect(await open(asha)).toHaveLength(0);
+    // Adding the same dish twice is refused.
+    await expect(ask(dipu, "2027-04-17", "dinner", { newFood: { name: "rice + egg", units: 50 } })).rejects.toThrow(
+      "already on the food list",
+    );
+  });
+
+  it("ends the vote when the meal is locked, and lets the asker withdraw", async () => {
+    await ask(chitra, "2027-04-03", "lunch", { foodId: food.egg });
+    await ask(dipu, "2027-04-03", "dinner", { foodId: food.egg });
+    const [lunch, dinner] = await open(asha);
+    await expect(hill.run(asha, (c) => votes.withdrawMenu(c, { id: dinner.id }))).rejects.toThrow("asked");
+    await hill.run(dipu, (c) => votes.withdrawMenu(c, { id: dinner.id }));
+
+    at("2027-04-03 10:30"); // lunch locked at 10:00
+    await expect(vote(asha, lunch.id, true)).rejects.toThrow("locked");
+    expect(await open(asha)).toHaveLength(0);
+    const past = await hill.run(asha, (c) => votes.listMenuRequests(c, "2027-04-01"));
+    expect(past.find((r) => r.id === lunch.id)?.state).toBe("expired");
+    expect((await meal("2027-04-03", "lunch")).foodName).toBe("Rice + Fish");
   });
 });

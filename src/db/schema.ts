@@ -239,6 +239,37 @@ export const dutyDates = pgTable(
   (t) => [primaryKey({ columns: [t.messId, t.date] })],
 );
 
+/** A member without market duty asks for a different menu; it changes when the mess agrees. */
+export const menuRequests = pgTable(
+  "menu_requests",
+  {
+    id: text("id").primaryKey(),
+    messId: messId(),
+    memberId: memberId(),
+    date: text("date").notNull(),
+    slot: slotCol(),
+    /** A food from the list. Null with no `newName` means back to the usual weekly menu. */
+    foodId: text("food_id").references(() => foods.id, { onDelete: "cascade" }),
+    /** A dish that is not on the list yet. It is added only if the request passes. */
+    newName: text("new_name"),
+    newUnits: integer("new_units"),
+    note: text("note"),
+    status: text("status").$type<"open" | "passed" | "rejected" | "withdrawn" | "closed">().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("menu_requests_mess_idx").on(t.messId, t.status)],
+);
+
+export const menuVotes = pgTable(
+  "menu_votes",
+  {
+    requestId: text("request_id").notNull().references(() => menuRequests.id, { onDelete: "cascade" }),
+    memberId: memberId(),
+    agree: boolean("agree").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.requestId, t.memberId] })],
+);
+
 export const expenses = pgTable(
   "expenses",
   {

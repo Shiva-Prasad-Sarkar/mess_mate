@@ -230,17 +230,19 @@ export function MarketCard({
           </li>
         ))}
       </ul>
-      <p className="muted mt-3 text-xs">Next two weeks (swap a single day here)</p>
+      <p className="muted mt-3 text-xs">
+        Next two weeks. {isAdmin ? "Change a single day here." : "Only an admin can change who shops."}
+      </p>
       <ul className="list">
         {upcoming.map((u) => (
           <li key={u.date} className="row py-2">
             <span className="text-sm">
-              {formatDay(u.date)} {u.swapped && <span className="badge badge-amber">swapped</span>}
+              {formatDay(u.date)} {u.swapped && <span className="badge badge-amber">changed</span>}
             </span>
-            {active && (isAdmin || u.memberId === meId) ? (
+            {active && isAdmin ? (
               <DutySwap date={u.date} dutyId={u.memberId} members={members} />
             ) : (
-              <span className="text-sm">{name(u.memberId)}</span>
+              <span className={`text-sm ${u.memberId === meId ? "font-bold text-emerald-700 dark:text-emerald-400" : ""}`}>{name(u.memberId)}</span>
             )}
           </li>
         ))}

@@ -10,6 +10,7 @@ import { setDateDuty, saveWeeklyDuty } from "./services/duty";
 import * as feed from "./services/feed";
 import * as meals from "./services/meals";
 import * as menu from "./services/menu";
+import * as menuVotes from "./services/menuVotes";
 import * as mess from "./services/mess";
 import * as money from "./services/money";
 import {
@@ -206,6 +207,15 @@ export async function saveRoutineAction(input: unknown) {
 }
 export async function setDayMenuAction(input: unknown) {
   return inMess((c) => menu.setDayMenu(c, input));
+}
+export async function requestMenuAction(input: unknown) {
+  return inMess((c) => menuVotes.requestMenu(c, input));
+}
+export async function voteMenuAction(input: unknown) {
+  return inMess((c) => menuVotes.voteMenu(c, input));
+}
+export async function withdrawMenuAction(input: unknown) {
+  return inMess((c) => menuVotes.withdrawMenu(c, input));
 }
 export async function saveWeeklyDutyAction(input: unknown) {
   return inMess((c) => saveWeeklyDuty(c, input));
